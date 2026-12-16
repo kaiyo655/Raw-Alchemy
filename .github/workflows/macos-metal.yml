@@ -26,24 +26,35 @@ jobs:
       - name: Install build tools
         run: |
           python -m pip install --upgrade pip setuptools wheel numpy
-          brew install python-tk@3.13
+          python -c "import tkinter; print(tkinter.TkVersion)"
       - name: Compile Metal kernels even on virtual Macs without a GPU
         run: |
           mkdir -p build
           PYTHONPATH=src python -c 'from raw_alchemy.metal import _SOURCE; print(_SOURCE)' > build/RawAlchemy.metal
           xcrun -sdk macosx metal -c build/RawAlchemy.metal -o build/RawAlchemy.air
           xcrun -sdk macosx metallib build/RawAlchemy.air -o build/RawAlchemy.metallib
+      - name: Install prebuilt Intel GLib
+        if: runner.arch == 'X64'
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: lens
+          create-args: glib pkg-config
+          init-shell: none
       - name: Build native Intel Lensfun from the upstream macOS release source
         if: runner.arch == 'X64'
         shell: bash
         run: |
-          brew install glib pkg-config dylibbundler
+          exec > >(tee "$RUNNER_TEMP/native.log") 2>&1
+          trap 'tail -12 "$RUNNER_TEMP/native.log" | sed "s/^/::error title=Lensfun::/"' ERR
+          python -m pip install delocate
+          export PKG_CONFIG_PATH="$MAMBA_ROOT_PREFIX/envs/lens/lib/pkgconfig"
           git clone -q --depth 1 --branch nightly-2026-03-25 https://github.com/shenmintao/lensfun.git "$RUNNER_TEMP/lensfun"
           cd "$RUNNER_TEMP/lensfun"
-          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/native"
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/native" \
+            -DCMAKE_INSTALL_RPATH="$MAMBA_ROOT_PREFIX/envs/lens/lib" -DINSTALL_PYTHON_MODULE=OFF
           cmake --build build --target install --parallel 3
           cd "$RUNNER_TEMP/native/lib"
-          dylibbundler -of -b -x liblensfun.dylib -d . -p @loader_path/
+          DYLD_LIBRARY_PATH="$MAMBA_ROOT_PREFIX/envs/lens/lib" delocate-path .
           echo "RAW_ALCHEMY_LENSFUN_DIR=$RUNNER_TEMP/native" >> "$GITHUB_ENV"
       - name: Test and build macOS app and disk image
         env:

@@ -7,7 +7,7 @@ if [[ "$(uname -s)" != Darwin ]]; then
   exit 1
 fi
 
-python -m pip install .
+python -m pip install --only-binary=numba,llvmlite .
 python -c 'import tkinter, Metal, objc'
 python -m unittest discover -s tests -v
 
