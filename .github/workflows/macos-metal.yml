@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   macos:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -27,6 +27,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash scripts/build_macos.sh
+      - name: Compile Metal kernels even on virtual Macs without a GPU
+        run: |
+          python -c 'from raw_alchemy.metal import _SOURCE; print(_SOURCE)' > build/RawAlchemy.metal
+          xcrun -sdk macosx metal -c build/RawAlchemy.metal -o build/RawAlchemy.air
+          xcrun -sdk macosx metallib build/RawAlchemy.air -o build/RawAlchemy.metallib
       - uses: actions/upload-artifact@v4
         with:
           name: RawAlchemy-macOS-${{ runner.arch }}
