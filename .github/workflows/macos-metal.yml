@@ -10,7 +10,11 @@ permissions:
 
 jobs:
   macos:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
@@ -29,6 +33,18 @@ jobs:
           PYTHONPATH=src python -c 'from raw_alchemy.metal import _SOURCE; print(_SOURCE)' > build/RawAlchemy.metal
           xcrun -sdk macosx metal -c build/RawAlchemy.metal -o build/RawAlchemy.air
           xcrun -sdk macosx metallib build/RawAlchemy.air -o build/RawAlchemy.metallib
+      - name: Build native Intel Lensfun from the upstream macOS release source
+        if: runner.arch == 'X64'
+        shell: bash
+        run: |
+          brew install glib pkg-config dylibbundler
+          git clone -q --depth 1 --branch nightly-2026-03-25 https://github.com/shenmintao/lensfun.git "$RUNNER_TEMP/lensfun"
+          cd "$RUNNER_TEMP/lensfun"
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/native"
+          cmake --build build --target install --parallel 3
+          cd "$RUNNER_TEMP/native/lib"
+          dylibbundler -of -b -x liblensfun.dylib -d . -p @loader_path/
+          echo "RAW_ALCHEMY_LENSFUN_DIR=$RUNNER_TEMP/native" >> "$GITHUB_ENV"
       - name: Test and build macOS app and disk image
         env:
           GITHUB_TOKEN: ${{ github.token }}

@@ -43,6 +43,12 @@ class CustomBuildPy(build_py):
         vendor_dir = Path("src/raw_alchemy/vendor/lensfun")
         vendor_dir.mkdir(parents=True, exist_ok=True)
 
+        # The upstream macOS archive is arm64. CI builds the same source for Intel.
+        local_dir = os.environ.get("RAW_ALCHEMY_LENSFUN_DIR")
+        if local_dir:
+            shutil.copytree(local_dir, vendor_dir, dirs_exist_ok=True)
+            return
+
         system = platform.system().lower()
         if system == "windows":
             asset_name = "lensfun-windows.zip"
