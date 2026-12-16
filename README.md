@@ -14,7 +14,7 @@ The app falls back to the CPU if Metal fails. Set `RAW_ALCHEMY_METAL=0` before l
 
 Under **Processing Core → Acceleration**, choose **Auto**, **Metal GPU** or **CPU**. Auto can use the CPU when another render is using Metal. Metal GPU waits for the device and reports fallback if unavailable. Preview and render/export have separate switches. Changes are saved automatically and exports keep the settings from the start of the job. **GPU status** shows the device and the last backend used for each task.
 
-To build a DMG on macOS with Python 3.12, Tk and Xcode Command Line Tools, activate a virtual environment and run `bash scripts/build_macos.sh`. The installer is written to `dist/`.
+To build a DMG on macOS with Python 3.13, Tk and Xcode Command Line Tools, activate a virtual environment and run `bash scripts/build_macos.sh`. The installer is written to `dist/`.
 
 ## 🔗 Related Projects
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run with Python 3.12 and Tk in an activated virtual environment on macOS.
+# Run with Python 3.13 and Tk in an activated virtual environment on macOS.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ "$(uname -s)" != Darwin ]]; then

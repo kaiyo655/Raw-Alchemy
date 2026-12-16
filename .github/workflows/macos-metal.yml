@@ -13,26 +13,32 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
-          python-version: '3.12'
+          python-version: '3.13'
       - name: Install build tools
         run: |
-          python -m pip install --upgrade pip setuptools wheel
-          brew install python-tk@3.12
+          python -m pip install --upgrade pip setuptools wheel numpy
+          brew install python-tk@3.13
+      - name: Compile Metal kernels even on virtual Macs without a GPU
+        run: |
+          mkdir -p build
+          PYTHONPATH=src python -c 'from raw_alchemy.metal import _SOURCE; print(_SOURCE)' > build/RawAlchemy.metal
+          xcrun -sdk macosx metal -c build/RawAlchemy.metal -o build/RawAlchemy.air
+          xcrun -sdk macosx metallib build/RawAlchemy.air -o build/RawAlchemy.metallib
       - name: Test and build macOS app and disk image
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: bash scripts/build_macos.sh
-      - name: Compile Metal kernels even on virtual Macs without a GPU
+        shell: bash
         run: |
-          python -c 'from raw_alchemy.metal import _SOURCE; print(_SOURCE)' > build/RawAlchemy.metal
-          xcrun -sdk macosx metal -c build/RawAlchemy.metal -o build/RawAlchemy.air
-          xcrun -sdk macosx metallib build/RawAlchemy.air -o build/RawAlchemy.metallib
-      - uses: actions/upload-artifact@v4
+          if ! bash scripts/build_macos.sh 2>&1 | tee "$RUNNER_TEMP/build.log"; then
+            tail -40 "$RUNNER_TEMP/build.log" | sed 's/^/::error title=macOS build::/'
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v6
         with:
           name: RawAlchemy-macOS-${{ runner.arch }}
           path: dist/RawAlchemy-macOS-*.dmg

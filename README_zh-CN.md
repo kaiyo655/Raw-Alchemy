@@ -14,7 +14,7 @@ Metal 初始化或运行失败时自动回退至 CPU。启动前设置 `RAW_ALCH
 
 在 **Processing Core → Acceleration** 中选择 **Auto**（自动）、**Metal GPU** 或 **CPU**。自动模式在其他任务占用 Metal 时可使用 CPU。Metal GPU 模式会等待设备，无法使用时显示回退状态。预览与渲染导出可独立开关，设置自动保存。已开始的导出任务沿用启动时的设置。**GPU status** 显示设备及最近一次预览和导出实际使用的后端。
 
-在装有 Python 3.12、Tk 和 Xcode 命令行工具的 Mac 上，激活虚拟环境后运行 `bash scripts/build_macos.sh`，即可在 `dist/` 下生成 DMG。
+在装有 Python 3.13、Tk 和 Xcode 命令行工具的 Mac 上，激活虚拟环境后运行 `bash scripts/build_macos.sh`，即可在 `dist/` 下生成 DMG。
 
 ## 🔗 相关项目
 
