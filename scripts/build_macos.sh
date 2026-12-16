@@ -1,0 +1,29 @@
+#!/bin/bash
+# Run with Python 3.12 and Tk in an activated virtual environment on macOS.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [[ "$(uname -s)" != Darwin ]]; then
+  echo "Building RawAlchemy.app requires macOS." >&2
+  exit 1
+fi
+
+python -m pip install .
+python -c 'import tkinter, Metal, objc'
+python -m unittest discover -s tests -v
+
+mkdir -p build/icon.iconset
+for size in 16 32 128 256 512; do
+  sips -z "$size" "$size" icon.png --out "build/icon.iconset/icon_${size}x${size}.png"
+  sips -z "$((size * 2))" "$((size * 2))" icon.png --out "build/icon.iconset/icon_${size}x${size}@2x.png"
+done
+iconutil -c icns build/icon.iconset -o icon.icns
+python -m PyInstaller --noconfirm --clean RawAlchemy.spec
+test -x dist/RawAlchemy.app/Contents/MacOS/RawAlchemy
+plutil -lint dist/RawAlchemy.app/Contents/Info.plist
+stage="$(mktemp -d)"
+trap 'rm -rf "$stage"' EXIT
+ditto dist/RawAlchemy.app "$stage/RawAlchemy.app"
+ln -s /Applications "$stage/Applications"
+dmg="dist/RawAlchemy-macOS-$(uname -m).dmg"
+hdiutil create -ov -format UDZO -volname "Raw Alchemy" -srcfolder "$stage" "$dmg"
+hdiutil verify "$dmg"

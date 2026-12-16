@@ -13,7 +13,7 @@ matplotlib.use('TkAgg')
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
-from raw_alchemy import utils, config
+from raw_alchemy import metal, utils, config
 from raw_alchemy.metering import apply_auto_exposure
 
 
@@ -58,6 +58,7 @@ class PreviewWindow:
         self.exif_data = None
         self.is_loading = False
         self.is_processing = False
+        self.refresh_pending = False
         
         # 镜头校正缓存参数
         self.cached_lens_params = None
@@ -193,6 +194,8 @@ class PreviewWindow:
         self.is_loading = True
         self.status_label.config(text="Loading RAW...", foreground="blue")
         
+        session = metal.RenderSession(self.gui_app.acceleration.preview_mode)
+
         def load_thread():
             try:
                 with rawpy.imread(self.raw_path) as raw:
@@ -213,18 +216,7 @@ class PreviewWindow:
                     )
                     
                     # 转为Float32
-                    img = prophoto_linear.astype(np.float32) / 65535.0
-                    
-                    # 缩小图像以加快预览（保持宽高比，最大边1600px）
-                    h, w = img.shape[:2]
-                    max_dim = 1600
-                    if max(h, w) > max_dim:
-                        scale = max_dim / max(h, w)
-                        new_h, new_w = int(h * scale), int(w * scale)
-                        # 使用简单的numpy缩放
-                        from scipy.ndimage import zoom
-                        img = zoom(img, (scale, scale, 1), order=1)
-                    
+                    img = metal.load_linear(prophoto_linear, max_dim=1600, session=session)
                     self.prophoto_linear = img
                     del prophoto_linear
                     gc.collect()
@@ -273,12 +265,17 @@ class PreviewWindow:
     
     def refresh_preview(self):
         """刷新预览图像"""
-        if self.prophoto_linear is None or self.is_loading or self.is_processing:
+        if self.prophoto_linear is None or self.is_loading:
+            return
+        if self.is_processing:
+            self.refresh_pending = True
             return
         
         self.is_processing = True
         self.status_label.config(text="Processing...", foreground="orange")
         
+        session = metal.RenderSession(self.gui_app.acceleration.preview_mode)
+
         def process_thread():
             try:
                 # 获取当前参数
@@ -321,9 +318,6 @@ class PreviewWindow:
                     metering_mode = params['metering_mode']
                     img = apply_auto_exposure(img, source_cs, metering_mode, target_gray=0.18, logger=None)
                 
-                # 3. 饱和度和对比度增强
-                img = utils.apply_saturation_and_contrast(img, saturation=1.25, contrast=1.1, colourspace=source_cs)
-                
                 # 4. Log转换
                 log_space = params['log_space']
                 log_color_space_name = config.LOG_TO_WORKING_SPACE.get(log_space)
@@ -335,16 +329,11 @@ class PreviewWindow:
                         colour.RGB_COLOURSPACES['ProPhoto RGB'],
                         colour.RGB_COLOURSPACES[log_color_space_name],
                     )
-                    if not img.flags['C_CONTIGUOUS']:
-                        img = np.ascontiguousarray(img)
-                    if img.dtype != np.float32:
-                        img = img.astype(np.float32)
-                    utils.apply_matrix_inplace(img, M)
-                    
-                    # Log编码
-                    np.maximum(img, 1e-6, out=img)
+                    img = utils.develop_linear(img, source_cs, M, session=session)
                     img = colour.cctf_encoding(img, function=log_curve_name)
-                
+                else:
+                    img = utils.apply_saturation_and_contrast(img, colourspace=source_cs)
+
                 # 5. 应用LUT
                 lut_path = params['lut_path']
                 if lut_path:
@@ -363,9 +352,11 @@ class PreviewWindow:
                     except Exception as e:
                         print(f"LUT应用错误: {e}")
                 
-                # 6. 裁剪到有效范围
-                img = np.clip(img, 0, 1)
-                
+                # 在后台完成显示转换，避免阻塞 Tk 事件循环。
+                img = utils.preview_rgb(img, session=session)
+                self.gui_app.gui_queue.put({"type": "acceleration", "source": "preview",
+                                            "backend": session.status})
+
                 # 更新UI
                 self.window.after(0, lambda image=img: self.update_image_display(image))
                 
@@ -375,11 +366,17 @@ class PreviewWindow:
                 error_msg = str(e)
                 self.window.after(0, lambda msg=error_msg: self.on_process_error(msg))
             finally:
-                self.is_processing = False
+                self.window.after(0, self.finish_refresh)
         
         thread = threading.Thread(target=process_thread, daemon=True)
         thread.start()
     
+    def finish_refresh(self):
+        self.is_processing = False
+        if self.refresh_pending:
+            self.refresh_pending = False
+            self.refresh_preview()
+
     def update_image_display(self, img_array):
         """更新图像显示"""
         try:
@@ -387,15 +384,6 @@ class PreviewWindow:
             self.ax.clear()
             self.ax.axis('off')
             
-            # 使用 Numba 加速的 BT.709 -> sRGB 转换（比 colour 库快 10-50 倍）
-            # 确保数据类型和内存布局正确
-            if not img_array.flags['C_CONTIGUOUS']:
-                img_array = np.ascontiguousarray(img_array)
-            if img_array.dtype != np.float32:
-                img_array = img_array.astype(np.float32)
-            
-            utils.bt709_to_srgb_inplace(img_array)
-         
             # 显示新图像
             self.image_obj = self.ax.imshow(img_array, interpolation='bilinear')
             

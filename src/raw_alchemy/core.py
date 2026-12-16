@@ -6,7 +6,7 @@ import os
 from typing import Optional
 
 # 尝试导入同级目录下的模块，如果失败则尝试绝对导入 (方便不同运行环境调试)
-from raw_alchemy import utils
+from raw_alchemy import metal, utils
 from raw_alchemy.config import LOG_TO_WORKING_SPACE, LOG_ENCODING_MAP
 from raw_alchemy.logger import create_logger
 from raw_alchemy.metering import apply_auto_exposure
@@ -27,7 +27,9 @@ def process_image(
     metering_mode: str = 'hybrid',
     custom_db_path: Optional[str] = None,
     log_queue: Optional[object] = None, # 多进程通信队列
+    acceleration_mode: str = "Auto",
 ):
+    session = metal.RenderSession(acceleration_mode)
     filename = os.path.basename(raw_path)
     
     # 创建统一的日志处理器
@@ -53,7 +55,7 @@ def process_image(
             demosaic_algorithm=rawpy.DemosaicAlgorithm.AAHD,
         )
         # 转为 Float32 (0.0 - 1.0) 进行数学运算
-        img = prophoto_linear.astype(np.float32) / 65535.0
+        img = metal.load_linear(prophoto_linear, session=session)
         
         # 立即释放内存
         del prophoto_linear 
@@ -86,7 +88,6 @@ def process_image(
 
     # 稍微增加饱和度和对比度，为 LUT 转换打底
     logger.info("  🔹 [Step 3.5] Applying Camera-Match Boost...")
-    img = utils.apply_saturation_and_contrast(img, saturation=1.25, contrast=1.1, colourspace=source_cs)
 
     # --- Step 4: 色彩空间转换 (ProPhoto Linear -> Log) ---
     log_color_space_name = LOG_TO_WORKING_SPACE.get(log_space)
@@ -102,15 +103,10 @@ def process_image(
         colour.RGB_COLOURSPACES['ProPhoto RGB'],
         colour.RGB_COLOURSPACES[log_color_space_name],
     )
-    if not img.flags['C_CONTIGUOUS']:
-        img = np.ascontiguousarray(img)
-    if img.dtype != np.float32:
-        img = img.astype(np.float32)
-    utils.apply_matrix_inplace(img, M)
-    
-    # 4.2 Log 编码
-    # Log 函数无法处理负值，需裁剪微小底噪
-    np.maximum(img, 1e-6, out=img) 
+    img = utils.develop_linear(img, source_cs, M, session=session)
+    if hasattr(log_queue, "put"):
+        log_queue.put({"type": "acceleration", "source": "export", "backend": session.status,
+                       "id": filename, "msg": f"Render backend: {session.status}"})
     img = colour.cctf_encoding(img, function=log_curve_name)
 
     # --- Step 5: 应用 LUT ---

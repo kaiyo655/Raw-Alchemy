@@ -1,0 +1,34 @@
+name: Build macOS Metal
+
+on:
+  push:
+    branches: ['build/macos-metal*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build tools
+        run: |
+          python -m pip install --upgrade pip setuptools wheel
+          brew install python-tk@3.12
+      - name: Test and build macOS app and disk image
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash scripts/build_macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RawAlchemy-macOS-${{ runner.arch }}
+          path: dist/RawAlchemy-macOS-*.dmg
+          if-no-files-found: error

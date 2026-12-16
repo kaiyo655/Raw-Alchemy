@@ -1,3 +1,4 @@
+from raw_alchemy import metal
 import os
 import sys
 from typing import Optional
@@ -687,3 +688,26 @@ def extract_lens_exif(raw: rawpy.RawPy, logger: callable = print) -> dict:
     
     # 过滤掉 None 值，防止下游出错
     return {k: v for k, v in result.items() if v is not None}
+
+
+def develop_linear(img, source_cs, matrix, *, session=None):
+    """Camera-match boost, gamut conversion and the positive floor for Log."""
+    params = np.vstack((get_luminance_coeffs(source_cs), matrix)).astype(np.float32)
+    result = (session or metal.RenderSession()).compute("develop", img, img.shape, params)
+    if result is not None:
+        return result
+    img = apply_saturation_and_contrast(img, colourspace=source_cs)
+    img = np.ascontiguousarray(img, dtype=np.float32)
+    apply_matrix_inplace(img, matrix)
+    np.maximum(img, 1e-6, out=img)
+    return img
+
+
+def preview_rgb(img, *, session=None):
+    img = np.ascontiguousarray(img, dtype=np.float32)
+    result = (session or metal.RenderSession()).compute("display_rgb", img, img.shape)
+    if result is not None:
+        return result
+    img = np.clip(img, 0, 1)
+    bt709_to_srgb_inplace(img)
+    return img

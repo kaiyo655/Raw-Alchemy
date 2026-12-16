@@ -19,6 +19,7 @@ def process_path(
     jobs,
     logger_func, # A function to handle logging, e.g., print or queue.put
     output_format: str = 'tif',
+    acceleration_mode: str = 'Auto',
 ):
     """
     Orchestrates the processing of a single file or a directory of files.
@@ -76,6 +77,7 @@ def process_path(
                     lens_correct=lens_correct,
                     custom_db_path=custom_db_path,
                     metering_mode=metering_mode,
+                    acceleration_mode=acceleration_mode,
                     # Pass queue directly if it is one (for internal logging inside the worker)
                     log_queue=logger_func if hasattr(logger_func, 'put') else None 
                 ): filename for filename in raw_files
@@ -121,6 +123,7 @@ def process_path(
                 lens_correct=lens_correct,
                 custom_db_path=custom_db_path,
                 metering_mode=metering_mode,
+                acceleration_mode=acceleration_mode,
                 log_queue=logger_func if hasattr(logger_func, 'put') else None
             )
         finally:

@@ -6,7 +6,8 @@ import queue
 import multiprocessing
 import sys
 
-from raw_alchemy import config, orchestrator, utils
+from raw_alchemy import config, metal, orchestrator, utils
+from raw_alchemy.acceleration import AccelerationSettings, MODES
 from raw_alchemy.orchestrator import SUPPORTED_RAW_EXTENSIONS
 from raw_alchemy.preview import open_preview_window
 
@@ -39,6 +40,7 @@ class GuiApplication(tk.Frame):
         # 预览窗口引用
         self.preview_window = None
         
+        self.acceleration = AccelerationSettings.load()
         self.create_widgets()
         
         # Start the GUI update loop
@@ -104,6 +106,7 @@ class GuiApplication(tk.Frame):
         self.jobs_var = tk.IntVar(value=min(4, multiprocessing.cpu_count()))
         ttk.Spinbox(settings_frame, from_=1, to=multiprocessing.cpu_count(), textvariable=self.jobs_var, width=5).grid(row=3, column=1, sticky="w", padx=5)
 
+        self.create_acceleration_controls(settings_frame)
         settings_frame.columnconfigure(1, weight=1)
         settings_frame.columnconfigure(2, weight=1)
 
@@ -188,6 +191,56 @@ class GuiApplication(tk.Frame):
 
         self.start_button = ttk.Button(action_frame, text="Start Processing", command=self.start_processing_thread)
         self.start_button.pack(side="right")
+
+    def create_acceleration_controls(self, frame):
+        ttk.Label(frame, text="Acceleration:").grid(row=4, column=0, sticky="w", pady=5)
+        controls = ttk.Frame(frame)
+        controls.grid(row=4, column=1, columnspan=3, sticky="w", padx=5)
+        self.mode_var = tk.StringVar(value=self.acceleration.mode)
+        self.preview_gpu_var = tk.BooleanVar(value=self.acceleration.preview)
+        self.export_gpu_var = tk.BooleanVar(value=self.acceleration.export)
+        self.mode_menu = ttk.Combobox(controls, textvariable=self.mode_var, values=MODES,
+                                      state="readonly", width=12)
+        self.mode_menu.pack(side="left")
+        self.mode_menu.bind("<<ComboboxSelected>>", self.change_acceleration)
+        self.gpu_checks = []
+        for label, var in (("Accelerate preview", self.preview_gpu_var),
+                           ("Accelerate render & export", self.export_gpu_var)):
+            check = ttk.Checkbutton(controls, text=label, variable=var,
+                                    command=self.change_acceleration)
+            check.pack(side="left", padx=(16, 0))
+            self.gpu_checks.append(check)
+
+        self.device = metal.device_status()
+        self.last_backend = {"preview": "Idle", "export": "Idle"}
+        self.gpu_status = tk.StringVar()
+        ttk.Label(frame, text="GPU status:").grid(row=5, column=0, sticky="w", pady=3)
+        ttk.Label(frame, textvariable=self.gpu_status, wraplength=760).grid(
+            row=5, column=1, columnspan=3, sticky="w", padx=5)
+        self.update_acceleration_status()
+
+    def update_acceleration_status(self):
+        cpu = self.acceleration.mode == "CPU"
+        for check in self.gpu_checks:
+            check.state(["disabled" if cpu else "!disabled"])
+        device = "CPU selected" if cpu else self.device
+        self.gpu_status.set(
+            f"{device}    ·    Last preview: {self.last_backend['preview']}"
+            f"    ·    Last export: {self.last_backend['export']}")
+
+    def change_acceleration(self, event=None):
+        previous = self.acceleration
+        self.acceleration = AccelerationSettings(
+            self.mode_var.get(), self.preview_gpu_var.get(), self.export_gpu_var.get())
+        self.update_acceleration_status()
+        try:
+            self.acceleration.save()
+        except OSError as exc:
+            self.log_gui(f"Could not save acceleration settings: {exc}", "ERROR")
+        preview = self.preview_window
+        if (previous.preview_mode != self.acceleration.preview_mode and preview
+                and preview.window.winfo_exists()):
+            preview.on_param_change()
 
     def on_output_format_change(self, *args):
         # 只有当输出路径是文件（有扩展名）时才自动替换扩展名
@@ -358,6 +411,10 @@ class GuiApplication(tk.Frame):
                     self.log_text.see(tk.END)
                     self.log_text.config(state="disabled")
                 
+                elif item['type'] == 'acceleration':
+                    self.last_backend[item['source']] = item['backend']
+                    self.update_acceleration_status()
+
                 elif item['type'] == 'progress':
                     curr = item['current']
                     total = item['total']
@@ -375,21 +432,9 @@ class GuiApplication(tk.Frame):
             messagebox.showerror("Error", "Please select both Input and Output paths.")
             return
 
-        self.start_button.config(state="disabled")
-        self.log_text.config(state="normal")
-        self.log_text.delete(1.0, tk.END)
-        self.log_text.config(state="disabled")
-        self.progress_var.set(0)
-        self.progress_label.config(text="Initializing...")
-        
-        # 启动工作线程
-        t = threading.Thread(target=self.run_orchestrator)
-        t.daemon = True
-        t.start()
-
-    def run_orchestrator(self):
         # 1. 收集参数
         params = {
+            'acceleration_mode': self.acceleration.export_mode,
             'input_path': self.input_path_var.get(),
             'output_path': self.output_path_var.get(),
             'log_space': self.log_space_var.get(),
@@ -407,6 +452,16 @@ class GuiApplication(tk.Frame):
             params['exposure'] = None
             params['metering_mode'] = self.metering_mode_var.get()
 
+        self.start_button.config(state="disabled")
+        self.log_text.config(state="normal")
+        self.log_text.delete(1.0, tk.END)
+        self.log_text.config(state="disabled")
+        self.progress_var.set(0)
+        self.progress_label.config(text="Initializing...")
+
+        threading.Thread(target=self.run_orchestrator, args=(params,), daemon=True).start()
+
+    def run_orchestrator(self, params):
         # 2. 创建多进程通信桥梁
         manager = multiprocessing.Manager()
         mp_queue = manager.Queue()
@@ -430,10 +485,11 @@ class GuiApplication(tk.Frame):
             import traceback
             traceback.print_exc()
         finally:
-            # 恢复按钮 (使用 after 确保在主线程执行)
+            # Drain the final backend and progress events before releasing the manager.
+            mp_queue.put(None)
+            monitor.join()
+            manager.shutdown()
             self.master.after(0, lambda: self.start_button.config(state="normal"))
-            # 发送结束信号给监视线程
-            mp_queue.put(None) 
 
     def monitor_mp_queue(self, mp_q):
         """
@@ -450,6 +506,8 @@ class GuiApplication(tk.Frame):
 
                 # 处理不同类型的信号
                 if isinstance(item, dict):
+                    if item.get('type') == 'acceleration':
+                        self.gui_queue.put(item)
                     # 1. 结构化日志
                     if 'msg' in item:
                         level = "ERROR" if "Error" in item['msg'] else "NORMAL"

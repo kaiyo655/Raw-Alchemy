@@ -15,6 +15,7 @@ classifiers = [
 ]
 dependencies = [
     "numpy",
+    "pyobjc-framework-Metal>=10; sys_platform == 'darwin'",
     "tifffile",
     "click",
     "rawpy @ git+https://github.com/shenmintao/rawpy.git",
