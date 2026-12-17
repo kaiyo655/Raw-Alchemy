@@ -33,10 +33,11 @@ a = Analysis(
     pathex=[],
     binaries=binaries_list,
     datas=[('src/raw_alchemy/vendor', 'vendor'), ('icon.ico', '.'), ('icon.png', '.')],
-    hiddenimports=['tkinter'],
+    # colour dispatches to this backend via importlib.import_module at startup.
+    hiddenimports=['tkinter', 'colour.algebra.interpolation.backends.numpy'],
     hookspath=[],
     hooksconfig={},
-    runtime_hooks=[],
+    runtime_hooks=['scripts/macos_startup.py'] if sys.platform == 'darwin' else [],
     excludes=[
         'pandas',
         'IPython',

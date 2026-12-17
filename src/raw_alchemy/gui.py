@@ -192,6 +192,17 @@ class GuiApplication(tk.Frame):
         self.start_button = ttk.Button(action_frame, text="Start Processing", command=self.start_processing_thread)
         self.start_button.pack(side="right")
 
+        if sys.platform == "darwin" and getattr(sys, "frozen", False):
+            ttk.Button(action_frame, text="Open Log", command=self.open_log).pack(side="right", padx=8)
+
+    def open_log(self):
+        import subprocess
+        path = os.path.expanduser("~/Library/Logs/RawAlchemy/RawAlchemy.log")
+        if os.path.isfile(path):
+            subprocess.Popen(["/usr/bin/open", path])
+        else:
+            messagebox.showerror("Raw Alchemy", f"Log file unavailable at {path}")
+
     def create_acceleration_controls(self, frame):
         ttk.Label(frame, text="Acceleration:").grid(row=4, column=0, sticky="w", pady=5)
         controls = ttk.Frame(frame)
@@ -547,6 +558,17 @@ def launch_gui():
         pass
 
     app = GuiApplication(master=root)
+
+    def on_window_ready():
+        if not root.winfo_ismapped():
+            root.after(100, on_window_ready)
+            return
+        print("RawAlchemy main window ready", flush=True)
+        if "--smoke-test" in sys.argv:
+            root.destroy()
+
+    if sys.platform == "darwin" and getattr(sys, "frozen", False):
+        root.after(100, on_window_ready)
     app.mainloop()
 
 if __name__ == "__main__":

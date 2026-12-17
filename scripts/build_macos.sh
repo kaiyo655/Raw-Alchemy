@@ -27,3 +27,10 @@ ln -s /Applications "$stage/Applications"
 dmg="dist/RawAlchemy-macOS-$(uname -m).dmg"
 hdiutil create -ov -format UDZO -volname "Raw Alchemy" -srcfolder "$stage" "$dmg"
 hdiutil verify "$dmg"
+
+# Exercise the actual distributed bundle, including its embedded interpreter.
+mount="$(mktemp -d)"
+hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
+trap 'hdiutil detach "$mount"; rm -rf "$stage"' EXIT
+ditto "$mount/RawAlchemy.app" "$stage/Installed.app"
+python scripts/check_macos_launch.py "$stage/Installed.app"
