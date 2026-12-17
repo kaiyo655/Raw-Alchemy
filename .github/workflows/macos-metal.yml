@@ -1,72 +1,41 @@
-name: Build macOS Metal
-
+name: Reproduce macOS launch from the original DMG
 on:
   push:
-    branches: ['build/macos-metal*']
-  workflow_dispatch:
-
+    branches: [build/macos-metal]
 permissions:
+  actions: read
   contents: read
-
 jobs:
-  macos:
+  launch:
     strategy:
       fail-fast: false
       matrix:
         os: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
         with:
-          persist-credentials: false
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.13'
-      - name: Install build tools
-        run: |
-          python -m pip install --upgrade pip setuptools wheel numpy
-          python -c "import tkinter; print(tkinter.TkVersion)"
-      - name: Compile Metal kernels even on virtual Macs without a GPU
-        run: |
-          mkdir -p build
-          PYTHONPATH=src python -c 'from raw_alchemy.metal import _SOURCE; print(_SOURCE)' > build/RawAlchemy.metal
-          xcrun -sdk macosx metal -c build/RawAlchemy.metal -o build/RawAlchemy.air
-          xcrun -sdk macosx metallib build/RawAlchemy.air -o build/RawAlchemy.metallib
-      - name: Install prebuilt Intel GLib
-        if: runner.arch == 'X64'
-        uses: mamba-org/setup-micromamba@v2
-        with:
-          environment-name: lens
-          create-args: glib pkg-config
-          init-shell: none
-      - name: Build native Intel Lensfun from the upstream macOS release source
-        if: runner.arch == 'X64'
-        shell: bash
-        run: |
-          exec > >(tee "$RUNNER_TEMP/native.log") 2>&1
-          trap 'tail -12 "$RUNNER_TEMP/native.log" | sed "s/^/::error title=Lensfun::/"' ERR
-          python -m pip install delocate
-          export PKG_CONFIG_PATH="$MAMBA_ROOT_PREFIX/envs/lens/lib/pkgconfig"
-          git clone -q --depth 1 --branch nightly-2026-03-25 https://github.com/shenmintao/lensfun.git "$RUNNER_TEMP/lensfun"
-          cd "$RUNNER_TEMP/lensfun"
-          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/native" \
-            -DCMAKE_INSTALL_RPATH="$MAMBA_ROOT_PREFIX/envs/lens/lib" -DINSTALL_PYTHON_MODULE=OFF
-          cmake --build build --target install --parallel 3
-          cd "$RUNNER_TEMP/native/lib"
-          DYLD_LIBRARY_PATH="$MAMBA_ROOT_PREFIX/envs/lens/lib" delocate-path .
-          echo "RAW_ALCHEMY_LENSFUN_DIR=$RUNNER_TEMP/native" >> "$GITHUB_ENV"
-      - name: Test and build macOS app and disk image
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          if ! bash scripts/build_macos.sh 2>&1 | tee "$RUNNER_TEMP/build.log"; then
-            tail -40 "$RUNNER_TEMP/build.log" | sed 's/^/::error title=macOS build::/'
-            exit 1
-          fi
-      - uses: actions/upload-artifact@v6
-        with:
+          run-id: 49894415951
           name: RawAlchemy-macOS-${{ runner.arch }}
-          path: dist/RawAlchemy-macOS-*.dmg
-          if-no-files-found: error
+          github-token: ${{ github.token }}
+      - name: Launch a copy from the disk image with an empty working directory
+        run: |
+          hdiutil attach -readonly -nobrowse -mountpoint "$RUNNER_TEMP/image" *.dmg
+          ditto "$RUNNER_TEMP/image/RawAlchemy.app" "$RUNNER_TEMP/RawAlchemy.app"
+          hdiutil detach "$RUNNER_TEMP/image"
+          cd /
+          python3 - <<'PY'
+          import os, signal, subprocess
+          app = os.environ['RUNNER_TEMP']+'/RawAlchemy.app/Contents/MacOS/RawAlchemy'
+          p = subprocess.Popen([app], start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+          try:
+              result = p.communicate(timeout=45)[0]
+          except subprocess.TimeoutExpired:
+              print("::notice::Application still running after 45 seconds")
+              os.killpg(p.pid, signal.SIGTERM)
+              result = p.communicate()[0]
+          for line in result.decode(errors='replace').splitlines()[-38:]:
+              print('::notice title=Launch::'+line[:600])
+          print('::notice::Exit status '+str(p.returncode))
+          PY
