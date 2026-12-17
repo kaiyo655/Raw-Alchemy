@@ -16,6 +16,14 @@ Metal 初始化或运行失败时自动回退至 CPU。启动前设置 `RAW_ALCH
 
 在装有 Python 3.13、Tk 和 Xcode 命令行工具的 Mac 上，激活虚拟环境后运行 `bash scripts/build_macos.sh`，即可在 `dist/` 下生成 DMG。
 
+### macOS 启动日志
+
+在主窗口点击 **Open Log**，或在 Finder 按 ⇧⌘G，输入 `~/Library/Logs/RawAlchemy/`。打包版会在导入界面模块之前将启动信息写入 `RawAlchemy.log`，轮换后保留上一个文件 `RawAlchemy.log.1`。如果系统在 Python 启动前就阻止了应用，日志可能没有新记录。若已将应用放入「应用程序」，可在终端运行以下命令收集启动器错误。
+
+```sh
+/Applications/RawAlchemy.app/Contents/MacOS/RawAlchemy 2>&1 | tee "$HOME/RawAlchemy-launch.log"
+```
+
 ## 🔗 相关项目
 
 ### V-Log Alchemy

@@ -64,15 +64,16 @@ if sys.platform == 'darwin':
 
 pyz = PYZ(a.pure)
 
-# Platform-specific EXE and BUNDLE for macOS .app creation
-# Create a one-file executable.
-# Binaries and data are included directly in the EXE for a one-file build.
+# A native .app keeps libraries inside the signed bundle. Single-file EXEs
+# remain the default on Windows and Linux.
+mac_bundle = sys.platform == 'darwin'
 exe = EXE(
     pyz,
     a.scripts,
-    a.binaries,
-    a.datas,
+    [] if mac_bundle else a.binaries,
+    [] if mac_bundle else a.datas,
     [],
+    exclude_binaries=mac_bundle,
     name='RawAlchemy',
     debug=False,
     bootloader_ignore_signals=False,
@@ -90,12 +91,11 @@ exe = EXE(
     icon='icon.icns' if sys.platform == 'darwin' else 'icon.ico',
 )
 
-# If on macOS, bundle the one-file executable into a .app directory.
-# This is required for a proper GUI application on macOS.
-if sys.platform == 'darwin':
+if mac_bundle:
+    coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name='RawAlchemy')
     app = BUNDLE(
-        exe,
+        coll,
         name='RawAlchemy.app',
         icon='icon.icns',
-        bundle_identifier=None,
+        bundle_identifier='org.rawalchemy.RawAlchemy',
     )

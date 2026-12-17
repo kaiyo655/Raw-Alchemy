@@ -20,12 +20,16 @@ iconutil -c icns build/icon.iconset -o icon.icns
 python -m PyInstaller --noconfirm --clean RawAlchemy.spec
 test -x dist/RawAlchemy.app/Contents/MacOS/RawAlchemy
 plutil -lint dist/RawAlchemy.app/Contents/Info.plist
+python scripts/check_macos_launch.py dist/RawAlchemy.app
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 ditto dist/RawAlchemy.app "$stage/RawAlchemy.app"
 ln -s /Applications "$stage/Applications"
 dmg="dist/RawAlchemy-macOS-$(uname -m).dmg"
-hdiutil create -ov -format UDZO -volname "Raw Alchemy" -srcfolder "$stage" "$dmg"
+# hdiutil can underestimate filesystem overhead when inferring the volume size.
+size_kb=$(du -sk "$stage" | cut -f1)
+hdiutil create -ov -fs HFS+ -size "$((size_kb / 1024 + 128))m" -format UDZO \
+  -volname "Raw Alchemy" -srcfolder "$stage" "$dmg"
 hdiutil verify "$dmg"
 
 # Exercise the actual distributed bundle, including its embedded interpreter.

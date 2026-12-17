@@ -16,6 +16,14 @@ Under **Processing Core → Acceleration**, choose **Auto**, **Metal GPU** or **
 
 To build a DMG on macOS with Python 3.13, Tk and Xcode Command Line Tools, activate a virtual environment and run `bash scripts/build_macos.sh`. The installer is written to `dist/`.
 
+### macOS startup log
+
+Use **Open Log** in the main window, or press ⇧⌘G in Finder and enter `~/Library/Logs/RawAlchemy/`. The packaged app writes startup diagnostics to `RawAlchemy.log` before importing the GUI. The previous log is kept as `RawAlchemy.log.1` after rotation. If macOS stops the app before Python starts, there may be no new entry. To capture launcher errors from an app installed in Applications, run the following command in Terminal.
+
+```sh
+/Applications/RawAlchemy.app/Contents/MacOS/RawAlchemy 2>&1 | tee "$HOME/RawAlchemy-launch.log"
+```
+
 ## 🔗 Related Projects
 
 ### V-Log Alchemy
